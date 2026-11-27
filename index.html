@@ -1,0 +1,1205 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SQL 冒險日常：數據打工人的生活模擬 | Pixel Life-Sim RPG (24題+AI無限生成)</title>
+    <!-- NES.css (8-bit Pixel Art Component Library) -->
+    <link href="https://unpkg.com/nes.css@2.3.0/css/nes.min.css" rel="stylesheet" />
+    <!-- Animate.css -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css" />
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.js"></script>
+    <!-- sql.js (WebAssembly SQLite) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/sql-wasm.js"></script>
+    <!-- Canvas Confetti -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+    <!-- 引入全 24 道生活情境題庫與動態無限生成器 -->
+    <script src="questions.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Noto+Sans+TC:wght@400;600;800&family=Fira+Code:wght@400;600&display=swap');
+
+        body {
+            font-family: 'Noto Sans TC', system-ui, sans-serif;
+            user-select: none;
+            background-color: #12151d;
+            background-image: 
+                radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.08) 0%, transparent 60%),
+                linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+            background-size: 100% 100%, 32px 32px, 32px 32px;
+            color: #f8fafc;
+            min-height: 100vh;
+        }
+
+        .pixel-text {
+            font-family: 'Press Start 2P', monospace;
+        }
+
+        .code-font, code, textarea {
+            font-family: 'Fira Code', Consolas, monospace !important;
+        }
+
+        /* 經典 CRT 街機微掃描線質感 */
+        .crt-overlay::before {
+            content: " ";
+            display: block;
+            position: absolute;
+            top: 0; left: 0; bottom: 0; right: 0;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%);
+            background-size: 100% 4px;
+            z-index: 10;
+            pointer-events: none;
+            opacity: 0.35;
+        }
+
+        /* 像素立繪待機懸浮呼吸動態 */
+        @keyframes pixel-idle {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-5px); }
+        }
+        .animate-idle {
+            animation: pixel-idle 2.6s ease-in-out infinite;
+        }
+
+        /* 像素方塊邊框客製 */
+        .nes-box-custom {
+            position: relative;
+            background: #181d28;
+            border: 4px solid #334155;
+            box-shadow: 
+                0 6px 0 #0f172a,
+                inset 0 0 0 2px #0f172a,
+                0 10px 25px rgba(0,0,0,0.5);
+        }
+
+        /* 便簽質感的復古框 */
+        .memo-pixel-box {
+            background: #1a1e29;
+            border: 4px solid #ca8a04;
+            box-shadow: 0 6px 0 #713f12, inset 0 0 20px rgba(202, 138, 4, 0.08);
+        }
+
+        /* 終端機像素框 */
+        .terminal-pixel-box {
+            background: #090c10;
+            border: 4px solid #10b981;
+            box-shadow: 0 6px 0 #064e3b, inset 0 0 30px rgba(16, 185, 129, 0.05);
+        }
+
+        /* 警報閃爍外框 */
+        @keyframes alert-frame {
+            0%, 100% { border-color: #ef4444; box-shadow: 0 6px 0 #7f1d1d, 0 0 25px rgba(239, 68, 68, 0.4); }
+            50% { border-color: #f87171; box-shadow: 0 6px 0 #991b1b, 0 0 45px rgba(239, 68, 68, 0.8); }
+        }
+        .is-alert-stage {
+            animation: alert-frame 1.2s infinite ease-in-out;
+        }
+
+        /* 自定義捲軸 */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border: 2px solid #0f172a; }
+        ::-webkit-scrollbar-thumb:hover { background: #10b981; }
+
+        .nes-balloon {
+            word-break: break-word;
+        }
+    </style>
+</head>
+<body class="flex flex-col min-h-screen">
+
+<div id="app" class="flex-1 flex flex-col justify-between">
+
+    <!-- ==================== 頂部街機 HUD 狀態列 ==================== -->
+    <header class="bg-[#0f141f] border-b-4 border-[#242b3b] px-4 py-2.5 sticky top-0 z-50 shadow-2xl">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            
+            <!-- 玩家頭銜與血量/精力 -->
+            <div class="flex items-center space-x-3">
+                <div class="relative w-12 h-12 bg-[#1b2234] border-2 border-[#475569] shadow-[3px_3px_0px_#000] flex items-center justify-center text-2xl animate-idle">
+                    {{ playerAvatar }}
+                    <span class="absolute -bottom-2 -right-2 bg-emerald-400 text-slate-950 font-black text-[9px] px-1 border border-black shadow">
+                        {{ currentLevel.isEndless ? '∞' : ('No.' + (currentLevelIndex + 1)) }}
+                    </span>
+                </div>
+
+                <div>
+                    <div class="flex items-center space-x-2">
+                        <span class="font-extrabold text-white text-sm tracking-wide">小安 (數據獵人)</span>
+                        <span class="bg-[#1e2738] border border-[#3b475e] text-amber-300 text-[11px] px-2 py-0.5 rounded shadow-sm font-mono">
+                            {{ currentLevel.icon }} {{ currentLevel.time }} · {{ currentLevel.dayPhase }}
+                        </span>
+                        <!-- 難度星等徽章 -->
+                        <span class="px-2 py-0.5 text-[10px] font-bold border rounded"
+                              :class="difficultyBadgeClass(currentLevel.difficulty)">
+                            {{ currentLevel.isAiGenerated ? '🤖 AI 原創題' : (currentLevel.isEndless ? '⚡ 無限高階題' : ('⭐'.repeat(currentLevel.difficulty) + ' ' + difficultyLabel(currentLevel.difficulty))) }}
+                        </span>
+                    </div>
+
+                    <!-- RPG 精力條與皮夾 -->
+                    <div class="flex items-center space-x-4 mt-1.5 text-xs">
+                        <div class="flex items-center space-x-1.5">
+                            <span class="text-rose-400 font-bold text-[11px]">HP:</span>
+                            <div class="w-24 h-3 bg-black border border-slate-700 p-0.5">
+                                <div class="h-full bg-gradient-to-r from-rose-500 to-emerald-400 transition-all duration-500"
+                                     :style="{ width: energy + '%' }"></div>
+                            </div>
+                            <span class="text-[10px] text-slate-400 font-mono">{{ energy }}%</span>
+                        </div>
+                        <div class="flex items-center space-x-1 text-amber-300 font-mono font-bold text-xs">
+                            <span>🪙</span>
+                            <span>${{ walletCoins }} G</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 章節切換、AI工作室、無限出題按鈕 -->
+            <div class="flex items-center space-x-2 flex-wrap">
+                
+                <!-- 🤖 AI 智能出題工作室按鈕 (高亮金色) -->
+                <button @click="showAiModal = true" class="nes-btn is-warning flex items-center space-x-1 animate-pulse" style="padding: 4px 10px; font-size: 11px;">
+                    <span>🤖 AI 智能出題</span>
+                </button>
+
+                <!-- 章節選擇下拉切換 -->
+                <div class="nes-select is-dark" style="width: auto; margin-bottom: 0;">
+                    <select v-model="selectedChapter" @change="onChapterChange" style="padding: 4px 28px 4px 8px; font-size: 11px; height: 32px;">
+                        <option value="0">🌟 全 24 題日常冒險</option>
+                        <option value="1">🌱 第一章：晨間生活基石 (⭐ 入門 6 題)</option>
+                        <option value="2">💼 第二章：日間職場運作 (⭐⭐ 進階 6 題)</option>
+                        <option value="3">📊 第三章：午後數據分析 (⭐⭐⭐ 中高階 6 題)</option>
+                        <option value="4">👑 第四章：夜間生活挑戰 (⭐⭐⭐⭐ 專家 6 題)</option>
+                        <option value="99">⚡ 本地無限動態高階題</option>
+                    </select>
+                </div>
+
+                <!-- 本地無限隨機換題 -->
+                <button v-if="selectedChapter === '99'" @click="triggerEndlessNewQuestion" class="nes-btn is-primary" style="padding: 4px 8px; font-size: 11px;" title="本地動態產生高階題目">
+                    ⚡ 換一題動態
+                </button>
+                <button v-else @click="randomDailyRun" class="nes-btn is-primary" style="padding: 4px 8px; font-size: 11px;" title="在當前固定章節內隨機換題">
+                    🎲 隨機換題
+                </button>
+
+                <!-- 音效與重置 -->
+                <button @click="toggleSound" class="nes-btn" style="padding: 4px 8px; font-size: 11px;">
+                    {{ soundEnabled ? '🔊' : '🔇' }}
+                </button>
+                <button @click="resetDB" class="nes-btn is-error" style="padding: 4px 8px; font-size: 11px;">
+                    🔄 重置
+                </button>
+            </div>
+
+        </div>
+
+        <!-- 題庫水平快速切換軌道 (24 題快速導覽，在固定題庫模式下顯示) -->
+        <div v-if="selectedChapter !== '99' && !currentLevel.isAiGenerated" class="max-w-7xl mx-auto mt-2 pt-2 border-t border-slate-800/80 flex items-center space-x-1 overflow-x-auto pb-1">
+            <button v-for="(lvl, idx) in filteredLevels" :key="lvl.id"
+                    @click="switchLevelByFilteredIndex(idx)"
+                    :class="currentLevel.id === lvl.id ? 'nes-btn is-primary' : 'nes-btn'"
+                    style="padding: 2px 7px; font-size: 10px; white-space: nowrap; margin: 0 1px;"
+                    :title="lvl.time + ' ' + lvl.sceneName">
+                <span>{{ lvl.icon }}</span>
+                <span class="ml-1 font-bold">{{ lvl.time }}</span>
+                <span class="text-[9px] opacity-75 ml-1">{{ '⭐'.repeat(lvl.difficulty) }}</span>
+            </button>
+        </div>
+        <!-- AI/無限模式提示橫條 -->
+        <div v-else class="max-w-7xl mx-auto mt-2 pt-1 border-t border-amber-900/80 flex items-center justify-between text-xs font-mono text-amber-300">
+            <span v-if="currentLevel.isAiGenerated">🤖 目前處於【Gemini AI 即時出題模式】：題目、故事、資料庫皆由 AI 即時創造並經本地 SQLite 預先驗證！</span>
+            <span v-else>⚡ 目前處於【本地無限動態高階模式】：每次點擊都會即時隨機產生全新真實資料！</span>
+            <span class="text-emerald-400">已動態出題 {{ dynamicCount }} 次</span>
+        </div>
+    </header>
+
+    <!-- 載入中畫面 -->
+    <div v-if="!dbLoaded" class="flex-1 flex flex-col items-center justify-center space-y-4 p-8">
+        <div class="text-6xl animate-bounce">👾</div>
+        <p class="pixel-text text-emerald-400 text-xs animate-pulse tracking-widest">LOADING SQL WASM ENGINE & SCENARIOS...</p>
+    </div>
+
+    <!-- ==================== 核心遊戲主體 ==================== -->
+    <main v-else class="flex-1 max-w-7xl w-full mx-auto p-3 md:p-5 flex flex-col space-y-5">
+
+        <!-- ==================== 上半部：生活舞台 (The RPG Stage Viewport) ==================== -->
+        <section class="nes-box-custom rounded-none p-4 md:p-6 relative overflow-hidden crt-overlay"
+                 :class="currentLevel.isEmergency ? 'is-alert-stage' : ''"
+                 :style="{ borderColor: currentLevel.stageBorderColor || '#3b82f6' }">
+            
+            <!-- 頂部場景資訊欄 -->
+            <div class="flex items-center justify-between pb-3 mb-4 border-b-2 border-slate-800 text-xs">
+                <div class="flex items-center space-x-2">
+                    <span class="w-3 h-3 bg-emerald-400 shadow-[0_0_8px_#34d399] inline-block animate-pulse"></span>
+                    <span class="font-extrabold text-white text-sm flex items-center space-x-1.5">
+                        <span>{{ currentLevel.sceneIcon }}</span>
+                        <span>{{ currentLevel.sceneName }}</span>
+                    </span>
+                    <span class="text-slate-500">|</span>
+                    <span class="text-slate-400 hidden sm:inline text-xs">{{ currentLevel.environmentDesc }}</span>
+                </div>
+
+                <div class="flex items-center space-x-2">
+                    <span class="px-2 py-0.5 text-[10px] font-mono border"
+                          :class="difficultyBadgeClass(currentLevel.difficulty)">
+                        {{ currentLevel.isAiGenerated ? '🤖 AI 原創' : (currentLevel.isEndless ? '⚡ 無限高階' : ('第 ' + currentLevel.chapter + ' 章 · 難度 ' + '⭐'.repeat(currentLevel.difficulty))) }}
+                    </span>
+                    <span v-for="tag in currentLevel.sceneTags" :key="tag.label"
+                          class="bg-[#121622] text-[11px] px-2 py-0.5 border border-slate-700 text-amber-300 font-mono shadow-sm">
+                        {{ tag.icon }} {{ tag.label }}
+                    </span>
+                </div>
+            </div>
+
+            <!-- 舞台主視覺 (NPC 像素立繪 + NES 對話框 + 實體互動道具) -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                
+                <!-- 左側 5 欄：NPC 立繪與 NES 像素對話框 -->
+                <div class="lg:col-span-5 flex flex-col justify-between space-y-4">
+                    <div class="flex items-start space-x-3">
+                        
+                        <!-- NPC 像素角色卡 -->
+                        <div class="flex-shrink-0 flex flex-col items-center">
+                            <div class="w-20 h-20 bg-[#161b26] border-4 border-slate-600 shadow-[4px_4px_0px_#000] flex items-center justify-center text-4xl animate-idle p-1">
+                                {{ currentNpcMoodAvatar }}
+                            </div>
+                            <span class="mt-2 text-xs font-black bg-slate-950 px-2 py-0.5 border border-slate-700 text-slate-100 shadow">
+                                {{ currentLevel.npcName }}
+                            </span>
+                            <span class="text-[10px] text-amber-400 font-mono mt-0.5">{{ currentLevel.npcTitle }}</span>
+                        </div>
+
+                        <!-- NES 像素經典對話框 -->
+                        <div class="nes-balloon from-left is-dark flex-1" style="padding: 12px 14px; margin-bottom: 0;">
+                            <div class="flex items-center justify-between pb-1 mb-1 border-b border-slate-700 text-[11px]">
+                                <span class="text-emerald-400 font-bold">💬 {{ currentNpcMoodStatus }}</span>
+                                <span class="text-slate-400 font-mono">{{ currentLevel.time }}</span>
+                            </div>
+                            <p class="text-xs text-slate-200 leading-relaxed font-sans mt-1">
+                                {{ currentNpcDialog }}
+                            </p>
+                        </div>
+
+                    </div>
+
+                    <!-- 探索捷徑：檢視真實資料庫範例內容 -->
+                    <div class="flex items-center space-x-2 pt-2">
+                        <button @click="showSampleDataModal = true" class="nes-btn is-primary" style="padding: 4px 10px; font-size: 11px;">
+                            👁️ 偷看真實資料表前 5 筆
+                        </button>
+                        <span class="text-[11px] text-slate-400 font-mono hidden sm:inline">了解原始欄位結構</span>
+                    </div>
+                </div>
+
+                <!-- 右側 7 欄：生活情境實體道具展示台 -->
+                <div class="lg:col-span-7 flex flex-col justify-center">
+                    
+                    <div class="bg-black/60 border-4 border-slate-700 p-4 shadow-[6px_6px_0px_#000]">
+                        <div class="flex items-center justify-between pb-2 border-b border-slate-800 mb-3 text-xs">
+                            <span class="font-extrabold text-amber-300 flex items-center space-x-1.5">
+                                <span>{{ currentLevel.icon }}</span>
+                                <span>情境即時資訊看板 ({{ currentLevel.sceneName }})</span>
+                            </span>
+                            <div class="flex items-center space-x-2">
+                                <button @click="triggerPropAction('click')" class="nes-btn is-warning" style="padding: 2px 8px; font-size: 10px;">
+                                    🐾 互動打氣
+                                </button>
+                                <span class="text-[10px] px-2 py-0.5 border font-mono"
+                                      :class="verificationState === 'SUCCESS' ? 'bg-emerald-950 text-emerald-400 border-emerald-600' : 'bg-slate-900 text-slate-400 border-slate-800'">
+                                    {{ verificationState === 'SUCCESS' ? '🟢 任務已達成' : '🟡 待解題驗證' }}
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- 簡明數據字典藥丸快捷欄 -->
+                        <div class="space-y-2">
+                            <p class="text-xs text-slate-300 leading-relaxed">
+                                💡 點擊下方可用變數，可直接帶入 SQL 終端機：
+                            </p>
+                            <div class="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                                <button v-for="col in currentLevel.columnsDetailed" :key="col.name"
+                                        @click="insertPropCode(col.name)"
+                                        class="bg-[#151c28] hover:bg-[#1e293b] text-amber-300 hover:text-white px-2 py-1 text-[11px] font-mono border border-slate-700 transition flex items-center space-x-1">
+                                    <span>{{ col.name }}</span>
+                                    <span class="text-[9px] text-slate-500">({{ col.type }})</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+            </div>
+        </section>
+
+        <!-- ==================== 中間層：【自然語言便簽】與【資料字典】 ==================== -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+            
+            <!-- 左側 5 欄：現實工作需求便簽 (純人類自然語言，不含任何 SQL 語法) -->
+            <div class="lg:col-span-5 memo-pixel-box p-4 shadow-xl flex flex-col justify-between space-y-3">
+                <div>
+                    <div class="flex items-center justify-between pb-2 border-b border-amber-900/80 text-xs">
+                        <span class="font-black text-amber-300 flex items-center space-x-1.5">
+                            <span>{{ currentLevel.realWorldMemo.icon }}</span>
+                            <span>{{ currentLevel.realWorldMemo.title }}</span>
+                        </span>
+                        <span class="text-[10px] font-mono bg-black text-amber-300 px-2 py-0.5 border border-amber-700">
+                            {{ currentLevel.realWorldMemo.sourceTag }}
+                        </span>
+                    </div>
+
+                    <!-- 人類日常對話交辦 -->
+                    <div class="mt-3 text-xs text-slate-200 leading-relaxed space-y-3">
+                        <p class="text-slate-300 font-medium">
+                            {{ currentLevel.realWorldMemo.narrativeContext }}
+                        </p>
+                        <div class="bg-black/60 p-3 border border-amber-700/60 space-y-1.5">
+                            <p class="font-black text-amber-300 text-[11px] flex items-center space-x-1">
+                                <span>📌</span><span>具體需求要點：</span>
+                            </p>
+                            <ul class="list-disc list-inside space-y-1 text-slate-100 text-[11px] leading-normal font-sans">
+                                <li v-for="point in currentLevel.realWorldMemo.demands" :key="point">
+                                    {{ point }}
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pt-2 border-t border-amber-950 text-[11px] text-amber-400/80 flex items-center justify-between font-mono">
+                    <span>💡 請轉化自然語言為對應的 SQL 邏輯！</span>
+                    <span class="text-[10px] text-slate-400">難度: {{ '⭐'.repeat(currentLevel.difficulty) }}</span>
+                </div>
+            </div>
+
+            <!-- 右側 7 欄：資料字典與欄位定義 (Data Dictionary) -->
+            <div class="lg:col-span-7 nes-box-custom p-4 shadow-xl flex flex-col justify-between space-y-3">
+                <div>
+                    <div class="flex items-center justify-between pb-2 border-b border-slate-700 text-xs">
+                        <span class="font-extrabold text-emerald-400 flex items-center space-x-1.5">
+                            <span>🗂️</span>
+                            <span>資料庫欄位定義字典 (Data Dictionary)</span>
+                        </span>
+                        <span class="text-[11px] text-slate-400 font-mono">表名：{{ currentLevel.tableNameDisplay }}</span>
+                    </div>
+
+                    <!-- 字典表格 -->
+                    <div class="overflow-x-auto max-h-56 mt-2 border border-slate-800">
+                        <table class="w-full text-left text-xs code-font border-collapse">
+                            <thead>
+                                <tr class="bg-black text-slate-400 border-b border-slate-800">
+                                    <th class="py-1.5 px-3">變數名稱</th>
+                                    <th class="py-1.5 px-2">型態</th>
+                                    <th class="py-1.5 px-3 font-sans">中文含義與備註</th>
+                                    <th class="py-1.5 px-2">範例值</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-800 text-slate-200">
+                                <tr v-for="col in currentLevel.columnsDetailed" :key="col.name" class="hover:bg-slate-800/60 transition">
+                                    <td class="py-1.5 px-3 font-bold text-amber-300 cursor-pointer hover:underline" @click="insertPropCode(col.name)">
+                                        {{ col.name }}
+                                    </td>
+                                    <td class="py-1.5 px-2 text-slate-400 text-[11px]">{{ col.type }}</td>
+                                    <td class="py-1.5 px-3 font-sans text-slate-100">{{ col.desc }}</td>
+                                    <td class="py-1.5 px-2 text-emerald-400 text-[11px]">{{ col.example }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="pt-2 border-t border-slate-800 text-[11px] text-slate-400 flex justify-between items-center">
+                    <span>💡 點擊欄位名稱可自動填入下方 SQL 編輯器</span>
+                    <span class="font-mono text-emerald-400">SQLite WASM 本地運算</span>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- ==================== 下半部：SQL 終端機與結果回饋 ==================== -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+            <!-- 左側終端機 (7 欄)：SQL 查詢輸入器 -->
+            <div class="lg:col-span-7 flex flex-col space-y-3">
+                <div class="terminal-pixel-box p-3 shadow-2xl flex flex-col">
+                    
+                    <!-- 終端機標題列 -->
+                    <div class="flex items-center justify-between pb-2 mb-2 border-b-2 border-emerald-900 text-xs">
+                        <div class="flex items-center space-x-2 text-emerald-400 code-font">
+                            <span class="text-sm">💻</span>
+                            <span class="font-bold">SQL_TERMINAL.bin</span>
+                            <span class="text-[10px] text-slate-400 font-mono">
+                                ({{ difficultyPromptHint(currentLevel.difficulty) }})
+                            </span>
+                        </div>
+                        <div class="flex items-center space-x-2">
+                            <button @click="resetCurrentCode" class="nes-btn" style="padding: 2px 8px; font-size: 11px;">
+                                ↺ 重填骨架
+                            </button>
+                            <button @click="executeSQL" class="nes-btn is-success" style="padding: 3px 12px; font-size: 11px;">
+                                ▶ 執行指令 (Ctrl+Enter)
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 終端輸入 Textarea -->
+                    <div class="bg-black/90 p-3 border border-emerald-950">
+                        <textarea v-model="userSql" @keydown.ctrl.enter="executeSQL" @keydown.meta.enter="executeSQL"
+                                  rows="7"
+                                  :placeholder="difficultyPlaceholder(currentLevel.difficulty)"
+                                  class="w-full bg-transparent text-emerald-300 code-font text-sm resize-none focus:outline-none leading-relaxed placeholder:text-slate-700"></textarea>
+                    </div>
+
+                    <!-- 欄位快捷鍵藥丸 -->
+                    <div class="mt-2 pt-2 border-t border-emerald-950 flex items-center space-x-2 overflow-x-auto text-[11px] code-font text-slate-400">
+                        <span class="text-emerald-500 flex-shrink-0 font-bold">欄位藥丸:</span>
+                        <button v-for="col in currentLevel.columnsDetailed" :key="col.name"
+                                @click="insertPropCode(col.name)"
+                                class="bg-[#111d18] hover:bg-emerald-900 text-slate-300 hover:text-amber-300 px-2 py-0.5 border border-emerald-900 flex-shrink-0 transition">
+                            {{ col.name }}
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 錯誤與警報提示 -->
+                <div v-if="errorMessage" class="bg-rose-950 border-2 border-rose-600 p-3 text-xs text-rose-200 code-font flex items-start space-x-3 shadow-lg">
+                    <span class="text-xl">💥</span>
+                    <div class="flex-1">
+                        <p class="font-bold text-rose-400 mb-0.5">SQLite 語法錯誤：</p>
+                        <p>{{ errorMessage }}</p>
+                    </div>
+                </div>
+
+                <div v-if="verificationState === 'MISMATCH'" class="bg-amber-950 border-2 border-amber-600 p-3 text-xs text-amber-200 flex items-start space-x-3 shadow-lg">
+                    <span class="text-xl">🤔</span>
+                    <div class="flex-1">
+                        <p class="font-bold text-amber-400 mb-0.5">輸出結果與日常需求不完全符合：</p>
+                        <p>SQL 已成功執行，但篩選出的筆數或排序與便簽要點有落差。請再核對一下上方的條件與排序規則喔！</p>
+                    </div>
+                </div>
+
+                <!-- 錦囊與解答查看 -->
+                <div class="bg-[#121622] border-2 border-slate-700 p-3 text-xs flex items-center justify-between shadow">
+                    <span class="text-slate-300 flex items-center space-x-1.5 font-medium">
+                        <span>💡 卡關了嗎？</span>
+                        <span class="text-slate-400">點擊查看解題思路與標準答案</span>
+                    </span>
+                    <button @click="showHint = !showHint" class="nes-btn is-warning" style="padding: 2px 8px; font-size: 11px;">
+                        {{ showHint ? '收起錦囊 ▲' : '打開錦囊 ▼' }}
+                    </button>
+                </div>
+                <div v-if="showHint" class="p-3 bg-black/90 border-2 border-amber-700 text-xs space-y-2">
+                    <p class="text-amber-300"><strong>解題關鍵：</strong>{{ currentLevel.hintKey }}</p>
+                    <div class="text-slate-300 code-font text-[11px] bg-slate-900 p-2.5 border border-slate-700 flex justify-between items-center">
+                        <span class="select-all text-emerald-400">{{ currentLevel.solution }}</span>
+                        <button @click="copySolution" class="nes-btn is-success ml-3 flex-shrink-0" style="padding: 2px 6px; font-size: 10px;">帶入解答</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右側輸出 (5 欄)：查詢結果與通關獎勵 -->
+            <div class="lg:col-span-5 flex flex-col space-y-3">
+
+                <!-- 通關大成功卡片 -->
+                <div v-if="verificationState === 'SUCCESS'" class="bg-[#0f241a] border-4 border-emerald-500 p-4 shadow-2xl flex items-center justify-between animate__animated animate__bounceIn">
+                    <div class="flex items-center space-x-3">
+                        <span class="text-3xl animate-bounce">🎁</span>
+                        <div>
+                            <p class="font-black text-emerald-300 text-sm">
+                                {{ currentLevel.isAiGenerated ? '🤖 AI 原創副本成功通關！' : '日常危機化解！+50 金幣！' }}
+                            </p>
+                            <p class="text-[11px] text-slate-200">{{ currentLevel.successNarrative }}</p>
+                        </div>
+                    </div>
+                    <!-- 若在 AI 模式或無限模式，按鈕為「挑戰下一題」 -->
+                    <button v-if="currentLevel.isAiGenerated" @click="showAiModal = true" class="nes-btn is-warning flex-shrink-0" style="padding: 4px 10px; font-size: 11px;">
+                        🤖 召喚下一題 ➔
+                    </button>
+                    <button v-else-if="currentLevel.isEndless" @click="triggerEndlessNewQuestion" class="nes-btn is-warning flex-shrink-0" style="padding: 4px 10px; font-size: 11px;">
+                        ⚡ 下一題動態 ➔
+                    </button>
+                    <!-- 若在固定模式且未到最後一題 -->
+                    <button v-else-if="currentFilteredIndex < filteredLevels.length - 1" @click="nextLevel" class="nes-btn is-success flex-shrink-0" style="padding: 4px 10px; font-size: 11px;">
+                        下一題 ➔
+                    </button>
+                    <div v-else class="text-xs font-black text-amber-300 bg-amber-950 px-2.5 py-1 border border-amber-700">
+                        🏆 本章全破！
+                    </div>
+                </div>
+
+                <!-- 查詢結果表格容器 -->
+                <div class="nes-box-custom p-4 flex-1 flex flex-col shadow-xl min-h-[250px]">
+                    <div class="flex items-center justify-between pb-2 border-b border-slate-700 text-xs text-slate-400 code-font">
+                        <span class="flex items-center space-x-1.5 font-bold text-slate-200">
+                            <span>📊</span>
+                            <span>輸出結果 ({{ queryResults ? queryResults.values.length : 0 }} 筆)</span>
+                        </span>
+                        <span v-if="executionTime !== null" class="text-slate-400 text-[11px]">耗時: {{ executionTime }}ms</span>
+                    </div>
+
+                    <div class="flex-1 overflow-auto mt-2 max-h-60 border border-slate-800">
+                        <table v-if="queryResults && queryResults.columns.length > 0" class="w-full text-left code-font text-xs border-collapse">
+                            <thead>
+                                <tr class="border-b border-slate-700 bg-black text-amber-300 sticky top-0">
+                                    <th v-for="col in queryResults.columns" :key="col" class="py-2 px-3 font-semibold">{{ col }}</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-800 text-slate-200">
+                                <tr v-for="(row, rIdx) in queryResults.values" :key="rIdx" class="hover:bg-slate-800/60 transition">
+                                    <td v-for="(val, cIdx) in row" :key="cIdx" class="py-2 px-3">{{ val }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <div v-else class="h-44 flex flex-col items-center justify-center text-xs text-slate-500 code-font space-y-2">
+                            <span class="text-3xl">🗄️</span>
+                            <span>等待執行指令。在左方輸入 SQL 後點擊「▶ 執行」！</span>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+        </section>
+
+    </main>
+
+    <!-- ==================== 彈窗 1：🤖 AI 智能出題工作室 (Gemini AI Studio) ==================== -->
+    <div v-if="showAiModal" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="nes-box-custom max-w-2xl w-full p-5 shadow-2xl flex flex-col space-y-4">
+            
+            <div class="flex items-center justify-between pb-3 border-b-2 border-amber-600">
+                <div class="flex items-center space-x-2">
+                    <span class="text-2xl animate-spin">🤖</span>
+                    <span class="font-black text-amber-300 text-base">
+                        Google Gemini 官方 AI 智能出題工作室
+                    </span>
+                </div>
+                <button @click="showAiModal = false" class="nes-btn is-error" style="padding: 2px 8px; font-size: 11px;">
+                    ✕ 關閉
+                </button>
+            </div>
+
+            <p class="text-xs text-slate-300 leading-relaxed">
+                利用 Google Gemini 1.5 Flash 大語言模型，每次點擊即時創造出全新劇情、全新資料庫結構與標準解答，保證宇宙級 100% 不重複！
+            </p>
+
+            <!-- API Key 設定 -->
+            <div class="space-y-1.5 bg-black/60 p-3 border border-slate-700">
+                <div class="flex items-center justify-between">
+                    <label class="text-xs font-bold text-amber-300 flex items-center space-x-1">
+                        <span>🔑 Gemini API Key</span>
+                    </label>
+                    <a href="https://aistudio.google.com/app/apikey" target="_blank" class="text-[11px] text-sky-400 hover:underline">
+                        30秒免費取得 API Key ➔
+                    </a>
+                </div>
+                <div class="flex space-x-2">
+                    <input :type="showApiKeyText ? 'text' : 'password'"
+                           v-model="geminiApiKey"
+                           placeholder="貼上你的 Google Gemini API Key (AIzaSy...)"
+                           class="w-full bg-[#121622] text-emerald-300 text-xs px-3 py-2 border border-slate-700 font-mono focus:outline-none focus:border-amber-400" />
+                    <button @click="showApiKeyText = !showApiKeyText" class="nes-btn" style="padding: 2px 8px; font-size: 10px;">
+                        {{ showApiKeyText ? '隱藏' : '顯示' }}
+                    </button>
+                </div>
+                <p class="text-[10px] text-slate-400">
+                    🔒 金鑰安全儲存在您的個人瀏覽器 LocalStorage 中，絕不外流。
+                </p>
+            </div>
+
+            <!-- 難度選擇 -->
+            <div class="space-y-1.5">
+                <label class="text-xs font-bold text-white">🎯 期望題目難度：</label>
+                <div class="grid grid-cols-4 gap-2 text-xs">
+                    <button v-for="d in [1, 2, 3, 4]" :key="d"
+                            @click="aiDifficulty = d"
+                            :class="aiDifficulty === d ? 'nes-btn is-primary' : 'nes-btn'"
+                            style="padding: 4px; font-size: 10px;">
+                        {{ '⭐'.repeat(d) }} {{ difficultyLabel(d) }}
+                    </button>
+                </div>
+            </div>
+
+            <!-- 情境靈感標籤快捷 -->
+            <div class="space-y-1.5">
+                <label class="text-xs font-bold text-white">✨ 快速靈感主題 (點擊套用)：</label>
+                <div class="flex flex-wrap gap-1.5">
+                    <button v-for="t in aiInspirationTags" :key="t"
+                            @click="aiCustomTheme = t"
+                            class="bg-[#121622] hover:bg-slate-800 text-[10px] text-slate-300 hover:text-amber-300 px-2 py-1 border border-slate-700 transition">
+                        {{ t }}
+                    </button>
+                </div>
+            </div>
+
+            <!-- 自訂願望提示詞 -->
+            <div class="space-y-1">
+                <label class="text-xs font-bold text-white">✍️ 或自訂您想練習的行業 / 劇情 / 關鍵字：</label>
+                <input type="text" v-model="aiCustomTheme"
+                       placeholder="例如：米其林壽司店食材盤點、電競選手天梯積分、動物園熊貓食量..."
+                       class="w-full bg-[#121622] text-slate-200 text-xs px-3 py-2 border border-slate-700 font-sans focus:outline-none focus:border-amber-400" />
+            </div>
+
+            <!-- 錯誤訊息提示 -->
+            <div v-if="aiErrorMsg" class="bg-rose-950 border border-rose-600 p-2 text-xs text-rose-300">
+                ⚠️ {{ aiErrorMsg }}
+            </div>
+
+            <!-- 召喚按鈕 -->
+            <div class="pt-2 flex items-center justify-between">
+                <span v-if="aiGenerating" class="text-xs font-mono text-amber-300 animate-pulse flex items-center space-x-2">
+                    <span class="animate-spin">⚙️</span>
+                    <span>{{ aiStatusText }}</span>
+                </span>
+                <span v-else class="text-[11px] text-slate-500 font-mono">
+                    內建 SQLite 自動預驗證 · 100% 保證可執行
+                </span>
+
+                <button @click="startAiGeneration" :disabled="aiGenerating"
+                        class="nes-btn is-success flex-shrink-0"
+                        style="padding: 6px 16px; font-size: 12px;">
+                    {{ aiGenerating ? '生成驗證中...' : '⚡ 召喚 AI 即刻出題！' }}
+                </button>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- ==================== 彈窗 2：資料表範例內容預覽 (Sample Data Modal) ==================== -->
+    <div v-if="showSampleDataModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="nes-box-custom max-w-3xl w-full p-5 shadow-2xl flex flex-col space-y-4">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-700">
+                <div class="flex items-center space-x-2">
+                    <span class="text-xl">🗄️</span>
+                    <span class="font-bold text-white text-sm font-mono">
+                        {{ currentLevel.tableNameDisplay }} (原始數據前 5 筆預覽)
+                    </span>
+                </div>
+                <button @click="showSampleDataModal = false" class="nes-btn is-error" style="padding: 2px 8px; font-size: 11px;">
+                    ✕ 關閉
+                </button>
+            </div>
+
+            <p class="text-xs text-slate-300 leading-relaxed">
+                這是真實存在於 SQLite 中的前幾筆紀錄，可用來觀察欄位實際值、格式與型態：
+            </p>
+
+            <div class="overflow-x-auto max-h-72 border border-slate-800">
+                <table v-if="sampleData && sampleData.columns.length > 0" class="w-full text-left code-font text-xs border-collapse">
+                    <thead>
+                        <tr class="bg-black text-emerald-400 border-b border-slate-700">
+                            <th v-for="col in sampleData.columns" :key="col" class="py-2 px-3 font-semibold">{{ col }}</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-800 text-slate-200">
+                        <tr v-for="(row, rIdx) in sampleData.values" :key="rIdx" class="hover:bg-slate-800/60">
+                            <td v-for="(val, cIdx) in row" :key="cIdx" class="py-2 px-3">{{ val }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="flex justify-end pt-2">
+                <button @click="showSampleDataModal = false" class="nes-btn is-success" style="padding: 4px 12px; font-size: 11px;">
+                    開始作答
+                </button>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+const { createApp, ref, computed, onMounted } = Vue;
+
+createApp({
+    setup() {
+        const dbLoaded = ref(false);
+        let db = null;
+
+        // 題庫資料（來自 questions.js）
+        const allLevels = window.GAME_LEVELS || [];
+        const selectedChapter = ref("0"); // "0" 全部, "1", "2", "3", "4", "99" 無限生成模式
+
+        // 動態/AI 題目實例
+        const activeDynamicLevel = ref(null);
+        const dynamicCount = ref(0);
+
+        // AI 出題工作室狀態
+        const showAiModal = ref(false);
+        const geminiApiKey = ref(localStorage.getItem('gemini_sql_api_key') || '');
+        const showApiKeyText = ref(false);
+        const aiDifficulty = ref(3);
+        const aiCustomTheme = ref('🎲 宇宙盲盒隨機');
+        const aiGenerating = ref(false);
+        const aiStatusText = ref('AI 正在構思劇本...');
+        const aiErrorMsg = ref('');
+
+        const aiInspirationTags = [
+            '🎲 宇宙盲盒隨機',
+            '🏥 急診室生死搶救',
+            '✈️ 國際機場航管調度',
+            '🎮 電競戰隊積分排行',
+            '🕵️ 刑警破案筆錄調查',
+            '🍣 米其林名店庫存採購',
+            '🐼 動物園大貓熊照護',
+            '🏦 銀行洗錢風控調查',
+            '🚀 太空站氧氣能源分配'
+        ];
+
+        const filteredLevels = computed(() => {
+            if (activeDynamicLevel.value) {
+                return [activeDynamicLevel.value];
+            }
+            if (selectedChapter.value === "0") return allLevels;
+            const ch = parseInt(selectedChapter.value);
+            return allLevels.filter(lvl => lvl.chapter === ch);
+        });
+
+        // 玩家數值與遊戲狀態
+        const walletCoins = ref(200);
+        const energy = ref(85);
+        const soundEnabled = ref(true);
+
+        const currentLevelIndex = ref(0);
+        const userSql = ref('');
+        const queryResults = ref(null);
+        const sampleData = ref(null);
+        const showSampleDataModal = ref(false);
+
+        const errorMessage = ref(null);
+        const verificationState = ref('IDLE'); // 'IDLE' | 'SUCCESS' | 'MISMATCH'
+        const executionTime = ref(null);
+        const showHint = ref(false);
+
+        const currentLevel = computed(() => {
+            if (activeDynamicLevel.value) {
+                return activeDynamicLevel.value;
+            }
+            return allLevels[currentLevelIndex.value] || allLevels[0];
+        });
+
+        const currentFilteredIndex = computed(() => {
+            return filteredLevels.value.findIndex(l => l.id === currentLevel.value.id);
+        });
+
+        const currentNpcMoodAvatar = computed(() => {
+            if (verificationState.value === 'SUCCESS') return currentLevel.value.npcMoods.success.avatar;
+            if (verificationState.value === 'MISMATCH') return currentLevel.value.npcMoods.fail.avatar;
+            return currentLevel.value.npcMoods.idle.avatar;
+        });
+
+        const currentNpcMoodStatus = computed(() => {
+            if (verificationState.value === 'SUCCESS') return currentLevel.value.npcMoods.success.status;
+            if (verificationState.value === 'MISMATCH') return currentLevel.value.npcMoods.fail.status;
+            return currentLevel.value.npcMoods.idle.status;
+        });
+
+        const currentNpcDialog = computed(() => {
+            if (verificationState.value === 'SUCCESS') return currentLevel.value.npcMoods.success.dialog;
+            if (verificationState.value === 'MISMATCH') return currentLevel.value.npcMoods.fail.dialog;
+            return currentLevel.value.npcMoods.idle.dialog;
+        });
+
+        const playerAvatar = computed(() => {
+            if (energy.value <= 30) return '😫';
+            if (currentLevel.value.difficulty === 4) return '👑';
+            if (currentLevel.value.difficulty === 3) return '💼';
+            return '🧑‍💻';
+        });
+
+        const difficultyLabel = (diff) => {
+            if (diff === 1) return '入門基礎';
+            if (diff === 2) return '實戰進階';
+            if (diff === 3) return '中高階分析';
+            return '專家挑戰';
+        };
+
+        const difficultyBadgeClass = (diff) => {
+            if (diff === 1) return 'bg-emerald-950 text-emerald-400 border-emerald-600';
+            if (diff === 2) return 'bg-sky-950 text-sky-400 border-sky-600';
+            if (diff === 3) return 'bg-amber-950 text-amber-300 border-amber-600';
+            return 'bg-rose-950 text-rose-300 border-rose-600 animate-pulse';
+        };
+
+        const difficultyPromptHint = (diff) => {
+            if (diff === 1) return '結構骨架引導 · 需填寫條件';
+            if (diff === 2) return '進階骨架引導 · 需補齊語法';
+            if (diff === 3) return '僅提供註解提示 · 自行編寫';
+            return '純黑終端 · 完全無提示';
+        };
+
+        const difficultyPlaceholder = (diff) => {
+            if (diff === 4) return '【專家挑戰題】此題無任何骨架提示，請根據便簽需求自行完整編寫 SQL 語法...';
+            return '請在此輸入你的 SQL 條件查詢語法...';
+        };
+
+        // 8-Bit 復古合成音效 (Web Audio API)
+        const playSfx = (type) => {
+            if (!soundEnabled.value) return;
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                if (type === 'success') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(523.25, ctx.currentTime);
+                    osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.08);
+                    osc.frequency.setValueAtTime(783.99, ctx.currentTime + 0.16);
+                    osc.frequency.setValueAtTime(1046.50, ctx.currentTime + 0.24);
+                    gain.gain.setValueAtTime(0.2, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.55);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.55);
+                } else if (type === 'error') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(150, ctx.currentTime);
+                    osc.frequency.setValueAtTime(100, ctx.currentTime + 0.12);
+                    gain.gain.setValueAtTime(0.18, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.35);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.35);
+                } else {
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(520, ctx.currentTime);
+                    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.06);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.06);
+                }
+            } catch (e) {}
+        };
+
+        const toggleSound = () => {
+            soundEnabled.value = !soundEnabled.value;
+            if (soundEnabled.value) playSfx('click');
+        };
+
+        // 初始化記憶體 SQLite 資料庫引擎
+        const initSQLite = async () => {
+            try {
+                const SQL = await initSqlJs({
+                    locateFile: file => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/${file}`
+                });
+                db = new SQL.Database();
+                dbLoaded.value = true;
+                loadLevel(0);
+            } catch (err) {
+                console.error("SQLite 初始化失敗:", err);
+            }
+        };
+
+        const loadLevel = (targetIndex) => {
+            activeDynamicLevel.value = null;
+            if (targetIndex < 0 || targetIndex >= allLevels.length) return;
+            currentLevelIndex.value = targetIndex;
+            const lvl = allLevels[targetIndex];
+            applyLevel(lvl);
+        };
+
+        const applyLevel = (lvl) => {
+            if (!lvl) return;
+            // 執行此關卡專屬的資料庫建表與數據灌入
+            if (db && lvl.tableInitSql) {
+                try {
+                    db.run(lvl.tableInitSql);
+                } catch (e) {
+                    console.error("建表 SQL 執行異常:", e);
+                }
+            }
+
+            userSql.value = lvl.initialSql;
+            queryResults.value = null;
+            errorMessage.value = null;
+            verificationState.value = 'IDLE';
+            executionTime.value = null;
+            showHint.value = false;
+
+            // 載入預覽資料（前 5 筆）
+            loadSampleData(lvl);
+        };
+
+        const loadSampleData = (lvl) => {
+            if (!db) return;
+            try {
+                const tableRes = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1;");
+                if (tableRes && tableRes.length > 0 && tableRes[0].values.length > 0) {
+                    const firstTable = tableRes[0].values[0][0];
+                    const res = db.exec(`SELECT * FROM ${firstTable} LIMIT 5;`);
+                    if (res && res.length > 0) {
+                        sampleData.value = {
+                            columns: res[0].columns,
+                            values: res[0].values
+                        };
+                    }
+                }
+            } catch (e) {
+                console.error("預覽資料載入失敗:", e);
+            }
+        };
+
+        const switchLevelByFilteredIndex = (filteredIdx) => {
+            playSfx('click');
+            const targetLvl = filteredLevels.value[filteredIdx];
+            if (targetLvl) {
+                const globalIdx = allLevels.findIndex(l => l.id === targetLvl.id);
+                loadLevel(globalIdx);
+            }
+        };
+
+        const onChapterChange = () => {
+            playSfx('click');
+            if (selectedChapter.value === "99") {
+                triggerEndlessNewQuestion();
+            } else {
+                activeDynamicLevel.value = null;
+                if (filteredLevels.value.length > 0) {
+                    const firstInCh = filteredLevels.value[0];
+                    const globalIdx = allLevels.findIndex(l => l.id === firstInCh.id);
+                    loadLevel(globalIdx);
+                }
+            }
+        };
+
+        // ⚡ 觸發本地無限動態生成高階題目
+        const triggerEndlessNewQuestion = () => {
+            playSfx('click');
+            selectedChapter.value = "99";
+            if (typeof window.generateEndlessLevel === 'function') {
+                const newDynamicLevel = window.generateEndlessLevel();
+                activeDynamicLevel.value = newDynamicLevel;
+                dynamicCount.value += 1;
+                applyLevel(newDynamicLevel);
+            }
+        };
+
+        // 🤖 呼叫 Google Gemini AI 即刻智能出題 (含防幻覺背景校驗)
+        const startAiGeneration = async () => {
+            aiErrorMsg.value = '';
+            if (!geminiApiKey.value.trim()) {
+                aiErrorMsg.value = '請先填入您的 Google Gemini API Key 喔！';
+                return;
+            }
+            // 保存 API Key 至 LocalStorage
+            localStorage.setItem('gemini_sql_api_key', geminiApiKey.value.trim());
+
+            aiGenerating.value = true;
+            aiStatusText.value = '🤖 Gemini 正在構思全新日常劇本與資料結構...';
+
+            try {
+                // 呼叫 Gemini 出題函式
+                const aiLevel = await window.callGeminiToGenerateLevel(geminiApiKey.value.trim(), {
+                    difficulty: aiDifficulty.value,
+                    theme: aiCustomTheme.value
+                });
+
+                aiStatusText.value = '🛡️ 前端 SQLite 沙盒正在進行嚴格預驗證...';
+
+                // 防幻覺驗證：先在記憶體 SQLite 跑一次 AI 的建表 SQL 與 解答 SQL
+                if (!db) {
+                    throw new Error("SQLite 引擎尚未就緒。");
+                }
+
+                // 1. 嘗試建表
+                db.run(aiLevel.tableInitSql);
+
+                // 2. 嘗試跑解答
+                const testRes = db.exec(aiLevel.solution);
+                if (!testRes || testRes.length === 0 || testRes[0].values.length === 0) {
+                    throw new Error("AI 產生的解答 SQL 未能查出有效資料，系統已自動攔截保護！請再按一次重新生成。");
+                }
+
+                // 驗證 100% 通過！載入世界！
+                activeDynamicLevel.value = aiLevel;
+                dynamicCount.value += 1;
+                applyLevel(aiLevel);
+
+                playSfx('success');
+                showAiModal.value = false;
+            } catch (err) {
+                console.error("AI 出題失敗:", err);
+                aiErrorMsg.value = err.message || '生成失敗，請檢查 API Key 是否正確或稍後重試。';
+                playSfx('error');
+            } finally {
+                aiGenerating.value = false;
+            }
+        };
+
+        const nextLevel = () => {
+            if (currentLevel.value.isAiGenerated) {
+                showAiModal.value = true;
+                return;
+            }
+            if (selectedChapter.value === "99") {
+                triggerEndlessNewQuestion();
+                return;
+            }
+            const nextFiltered = currentFilteredIndex.value + 1;
+            if (nextFiltered < filteredLevels.value.length) {
+                switchLevelByFilteredIndex(nextFiltered);
+            }
+        };
+
+        const resetCurrentCode = () => {
+            playSfx('click');
+            userSql.value = currentLevel.value.initialSql;
+            verificationState.value = 'IDLE';
+            errorMessage.value = null;
+        };
+
+        const insertPropCode = (snippet) => {
+            playSfx('click');
+            userSql.value += (userSql.value.endsWith(' ') || userSql.value.endsWith('\n') ? '' : ' ') + snippet;
+        };
+
+        const triggerPropAction = (action) => {
+            playSfx('click');
+        };
+
+        const copySolution = () => {
+            playSfx('click');
+            userSql.value = currentLevel.value.solution;
+            showHint.value = false;
+        };
+
+        // 執行 SQL 並比對答案
+        const executeSQL = () => {
+            if (!db || !userSql.value.trim()) return;
+            errorMessage.value = null;
+            verificationState.value = 'IDLE';
+
+            const startTime = performance.now();
+            try {
+                const userRes = db.exec(userSql.value);
+                const solRes = db.exec(currentLevel.value.solution);
+                const elapsed = Math.round(performance.now() - startTime);
+                executionTime.value = elapsed;
+
+                if (!userRes || userRes.length === 0) {
+                    queryResults.value = { columns: [], values: [] };
+                    verificationState.value = 'MISMATCH';
+                    playSfx('error');
+                    return;
+                }
+
+                queryResults.value = {
+                    columns: userRes[0].columns,
+                    values: userRes[0].values
+                };
+
+                const isMatch = compareResults(userRes[0].values, solRes[0].values);
+                if (isMatch) {
+                    verificationState.value = 'SUCCESS';
+                    walletCoins.value += 50;
+                    energy.value = Math.min(100, energy.value + 15);
+                    playSfx('success');
+                    confetti({
+                        particleCount: 80,
+                        spread: 70,
+                        origin: { y: 0.6 }
+                    });
+                } else {
+                    verificationState.value = 'MISMATCH';
+                    playSfx('error');
+                }
+            } catch (err) {
+                errorMessage.value = err.message;
+                verificationState.value = 'MISMATCH';
+                playSfx('error');
+            }
+        };
+
+        const compareResults = (arr1, arr2) => {
+            if (!arr1 || !arr2) return false;
+            if (arr1.length !== arr2.length) return false;
+            return JSON.stringify(arr1) === JSON.stringify(arr2);
+        };
+
+        const resetDB = () => {
+            playSfx('click');
+            applyLevel(currentLevel.value);
+        };
+
+        // 防重複隨機抽題演算法（在當前固定章節範圍內抽題）
+        const randomDailyRun = () => {
+            playSfx('click');
+            const pool = filteredLevels.value;
+            if (pool.length <= 1) return;
+            let nextFilteredIdx;
+            const currentFIdx = currentFilteredIndex.value;
+            do {
+                nextFilteredIdx = Math.floor(Math.random() * pool.length);
+            } while (nextFilteredIdx === currentFIdx);
+
+            switchLevelByFilteredIndex(nextFilteredIdx);
+        };
+
+        onMounted(() => {
+            initSQLite();
+        });
+
+        return {
+            dbLoaded,
+            walletCoins,
+            energy,
+            soundEnabled,
+            allLevels,
+            selectedChapter,
+            filteredLevels,
+            currentLevelIndex,
+            currentLevel,
+            currentFilteredIndex,
+            dynamicCount,
+            currentNpcMoodAvatar,
+            currentNpcMoodStatus,
+            currentNpcDialog,
+            playerAvatar,
+            userSql,
+            queryResults,
+            sampleData,
+            showSampleDataModal,
+            errorMessage,
+            verificationState,
+            executionTime,
+            showHint,
+            showAiModal,
+            geminiApiKey,
+            showApiKeyText,
+            aiDifficulty,
+            aiCustomTheme,
+            aiInspirationTags,
+            aiGenerating,
+            aiStatusText,
+            aiErrorMsg,
+            difficultyLabel,
+            difficultyBadgeClass,
+            difficultyPromptHint,
+            difficultyPlaceholder,
+            playSfx,
+            toggleSound,
+            switchLevelByFilteredIndex,
+            onChapterChange,
+            triggerEndlessNewQuestion,
+            startAiGeneration,
+            nextLevel,
+            resetCurrentCode,
+            insertPropCode,
+            triggerPropAction,
+            copySolution,
+            executeSQL,
+            resetDB,
+            randomDailyRun
+        };
+    }
+}).mount('#app');
+</script>
+
+</body>
+</html>
